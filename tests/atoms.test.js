@@ -42,7 +42,7 @@ test('Atoms SDK 单次转发并解析生成结果', async () => {
   const request = await stub(async (args) => {
     calls++;
     assert.deepEqual(args.data, {prompt:'添加撤销', previous});
-    assert.equal(args.url, '/api/generate');
+    assert.equal(args.url, '/api/v1/generate');
     assert.equal(args.method, 'POST');
     assert.equal(args.options.signal, signal);
     return {data};
