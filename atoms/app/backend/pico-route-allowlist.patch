@@ -1,0 +1,11 @@
+--- a/app/backend/main.py
++++ b/app/backend/main.py
+@@ -126,6 +126,9 @@
+         if is_pkg:
+             continue
++        # Pico only exposes its own generation route. Do not publish generic AI, auth, payment or storage routes.
++        if module_name != package_name + ".generate":
++            continue
+         try:
+             module = importlib.import_module(module_name)
+         except Exception as exc:  # pragma: no cover - defensive logging
