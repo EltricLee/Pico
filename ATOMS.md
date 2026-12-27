@@ -1,5 +1,5 @@
-# Atoms 工作台接入
+# Atoms 工作台接入（正式 v13）
 
-当前分支为私有验证候选；原公网 v6 保留主分支。完整部署说明见 [atoms/README.md](atoms/README.md)，复测与生产失败记录见 [RETEST-V9.md](RETEST-V9.md)。
+当前公网 v13 使用生产 WebAssembly 运行时与真正 React 生成；[复测记录](RETEST-V13.md)、[部署说明](atoms/README.md)。v9 原生 seccomp 兼容性失败只作为[历史记录](RETEST-V9.md)。
 
-旧的 `atoms-build.js` 接入包是仓库根目录 Node/HTML 版本，不包含新版 React 和后端沙箱。
+旧的 atoms-build.js 是根目录 Node/HTML 接入包，不包含 v13 React 和后端沙箱。

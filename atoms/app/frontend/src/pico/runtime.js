@@ -14,8 +14,8 @@ export function wrap(html, state, token, exportId) {
    window.pico={load:()=>data,save(value){data=value;send('save',value)}};
    window.navigation?.addEventListener('navigate',e=>{if(!e.hashChange)e.preventDefault()});
    for(const k of ['RTCPeerConnection','webkitRTCPeerConnection','open'])Object.defineProperty(window,k,{value:undefined});
-   addEventListener('error',e=>send('error',e.message+' · 行 '+e.lineno));
-   addEventListener('unhandledrejection',e=>send('error',String(e.reason)));
+   addEventListener('error',()=>send('error',null));
+   addEventListener('unhandledrejection',()=>send('error',null));
    addEventListener('click',e=>{if(e.target.closest?.('a[href]')&&!e.target.closest('a').getAttribute('href').startsWith('#'))e.preventDefault()},true);`;
   return (
     '<!doctype html><meta charset="utf-8">' +

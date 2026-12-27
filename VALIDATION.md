@@ -1,28 +1,23 @@
-# Pico · React 与后端隔离复测候选（Atoms v9）
- 
-**状态**：私有预览端到端实测通过，曾发布到生产，但生产 Lambda 固定自检在 worker 启动前失败，已按回退计划恢复旧公开 Demo。此分支仅作为复测候选，不能宣称其沙箱已经上线。主分支与当前公网版本仍为原 v6 行为。
+# Pico · v13 验收记录
 
-## 后端
-每次生成将实际生成程序交给独立短命 QuickJS 1.19.4 worker，清空环境、不暴露宿主回调；Linux no_new_privs + seccomp 白名单，网络 socket 和打开文件经真实探针确认 EPERM，过滤失败即拒绝执行，不回退到宿主执行。JS 堆 24 MiB、栈 512 KiB、CPU 600 ms、墙钟 2000 ms、进程内存 128 MiB、进程 CPU 1 秒、栈 4 MiB、FD 16；父进程 kill/wait 回收。每个版本记录 taskId、模式、状态、限制、耗时、退出/回收，无请求正文或凭据。React 执行真实 SSR；HTML 执行受限 DOM 初始化；浏览器仍有 CSP 和 sandbox iframe。此方案非完整 OS 容器、非完整浏览器自动化。
- 
-## React
-选择 React 或在需求中指定 React，真实 React 18.3.1 的 App.js（React.createElement + hooks）及 CSS 源码，继承 framework 与上版结构；实际本地打包 ReactDOM 预览。支持 ZIP 工程导出（锁定 React、ReactDOM、Vite）、独立 HTML 导出及查看文件。状态仍由 IndexedDB 和现有 window.pico 桥保留。
- 
-## 实际验收
-- 私有 v9 实际生成 2048，移动合并得 4 分；追问更改暮色主题，生成 v2，刷新仍保留 4 分与最高分 4。React 源码可查看。
-- 两条独立任务 a5c6864a44932e7123c9e35de72a7aac（57.55 ms）、261969b4ea0642a2b0c868becfebfb41（56.4 ms）均 socket:EPERM、open:EPERM、status ok、exit 0、cleanup reaped。
-- 私有真实 HTML 晚间待办生成成功（DOM 子集 ok，46.87 ms）；固定输入的浏览器测试覆盖待办新增、刷新、恢复、续改及旧 HTML 恢复。
-- 11 项隔离测试、4 项错误分类测试通过；固定 React 2048 改版及导出 ZIP 解包并构建、独立 HTML 交互通过。100 ms 父进程强制超时测试实际 103.46 ms，退出 -9，回收完成。
-- 私有固定自检 build pico-kernel-1.0.1、modelReady true、libseccomp、47.91 ms、ok、reaped。
-- 生产同一 build 返回 task 622d69a94f8a082419bc6bdc2a91f0cf、modelReady true、status unavailable、cleanup not-started、elapsed 0.4 ms，说明启动隔离进程前失败，具体原因未确认。旧 Demo 已恢复并实际生成计数器。
-
-## 部署边界
-在 Atoms 模板中应用 `atoms/app/` 的业务文件、依赖清单和路由白名单补丁。平台 AI 服务的异常日志使用固定文本，不记录上游正文。生产必须先通过 GET /api/v1/sandbox/status 再用新代码接入生成。该接口执行固定测试，30 秒每进程限频，不接受用户代码、不调用 AI。主目录 Node 工作台是早期独立 HTML 实现；此候选新增功能只在 atoms/app 中。平台通用 auth、token 交换、日志、凭据和完整模板不包含在公开仓库。
-
+# Pico v13 正式版复测（2026-12-27）
+正式 Demo：https://1aifywe.pub.atoms.world/
+生产固定自检：https://1aifywe.pub.atoms.world/api/v1/sandbox/wasm-status
+## 三项反馈逐项完成
+1. 后端沙箱：生产实际使用 QuickJS-rs 0.4.0 / Wasmtime 51.0.0，独立短命 worker + 每任务独立 WASM instance。24 MiB JS 堆、48 MiB 线性内存、单次求值500ms、父进程墙钟9s、CPU6s、虚拟地址空间1024MiB（不是RSS）、48 fd。空 WASI 配置、无宿主函数/模块加载、无网络/文件能力，失败关闭。固定探针实际返回 status ok, isolation wasm, contexts isolated, reactSSR ok, memory limited, timeout interrupted, wallTimeout true, killed true, cleanup reaped, network/filesystem/hostAPI not-exposed。不是 OS 容器，也不声称内核禁网。
+2. 真实 React：线上真实模型生成精简版2048；左移、上移合并得4分，最高分4。真实续改标题及深色主题“暮色2048”，v2；整页刷新保持4分、最高分4、棋盘及四方向按钮。真实 React 18.3.1 组件（App.js + CSS）、分文件源码与 ZIP 导出按钮。固定输入的工程 ZIP 解包并构建成功、独立 HTML 交互通过。
+   - v1 task b91e47df65acd6e95c3ce9544127c458, 6374.79ms
+   - v2 task f7ec0719c14a36d394112acd1a43602e, 1392.36ms
+   - 均 mode React 18.3.1 SSR, isolation wasm, engine quickjs-rs 0.4.0 / Wasmtime 51.0.0, status ok, exit 0, cleanup reaped, network/filesystem/hostAPI not-exposed, killed false, timeout false。
+3. 原待办：线上真模型生成晚间待办清单 v1（DOM子集 ok 1377.32ms）。添加 QA1827 并勾选，整页刷新完成1/1；真模型改“今晚计划”v2且保持勾选；恢复 v1 为 v3，数据保持；真模型续改“晚间复验清单”v4，整页刷新标题和勾选均正确；删除 QA1827，整页刷新显示0/0。
+## 固定输入额外回归
+在 CPython3.13.11 Linux x86_64 用实际 API 处理器和固定模型结果测试（非计费真实模型）：React SSR 1016ms、续改1035ms、HTML DOM初始化1085ms、无限循环timeout1555ms、超额内存limit1040ms、抛错exception1058ms，六任务均回收。独立任务不串状态；WASM 固定探针强杀、回收、限频和额度拒绝；浏览器固定输入验证真实 React 计分、二次修改、刷新、失败不提交、旧HTML恢复、待办恢复与续改、ZIP解包构建、独立HTML交互。类型/Lint/构建通过。
+## 边界
+旧 v9 原生 QuickJS+seccomp 私有验证通过，但生产 Python3.13.11 / x86_64 实际 kernel-unavailable；先回退，后采用 WebAssembly guest 作隔离边界，生产 v12 固定探针验证通过，v13 接回真生成。已下载正式 v13 项目归档并按实际归档核对、同步 Pico 自有业务文件；归档 SHA-256：`964f0c8e163680f0c4d91fae70273278e6c7fac2a0546b1975668c2d568d83eb`。未上传完整平台模板、认证/凭据、日志及私有归档。GitHub 提交不等于 Atoms 构建标识。无充值；原每进程每日上限40、一次操作一次模型调用保留。跨浏览器/设备数据不自动同步，DOM子集与SSR不是完整浏览器，不执行任意后端服务。
 
 ---
 
-## 既有 v6 历史验证
+## v6 历史验证（非当前生产实现）
 
 # Pico · 验证记录（2026-12-27）
 

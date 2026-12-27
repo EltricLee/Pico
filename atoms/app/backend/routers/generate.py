@@ -4,18 +4,32 @@ import re
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 
-import time
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 from schemas.aihub import ChatMessage, GenTxtRequest
 from typing import Literal
 from fastapi.responses import JSONResponse
 from services.aihub import AIHubService
 from services.pico_program import REACT_RULES, parse_react, prepare_html
-from services.pico_task import execute
+from services.pico_execution import execute, available
+from fastapi.routing import APIRoute
+from fastapi.exceptions import RequestValidationError
 
-router = APIRouter(prefix='/api/v1')
-alias = APIRouter()
+
+class PrivateRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def handle(request):
+            try:
+                return await handler(request)
+            except RequestValidationError:
+                return JSONResponse({'detail': '请求格式不正确。'}, status_code=422)
+        return handle
+
+
+router = APIRouter(prefix='/api/v1', route_class=PrivateRoute)
+alias = APIRouter(route_class=PrivateRoute)
 slot = asyncio.Semaphore(1)
 # In-process defense in depth; the platform wallet remains the cross-instance budget boundary.
 DAILY_LIMIT = 40
@@ -111,6 +125,8 @@ async def generate(data: Generation):
         raise HTTPException(429, '已有生成任务，请稍后重试。')
     if not service.client:
         raise HTTPException(503, '原生模型服务尚未就绪。')
+    if not available():
+        raise HTTPException(503, '隔离运行环境不可用，未调用模型。')
     rules = REACT_RULES if react else RULES + '必须提供可执行的普通内联 script，放在 body 末尾。不用事件属性、模块、innerHTML、动态代码或外部资源。初始化只用 DOM 子集：getElementById、简单标签/类/ID 选择器、createElement、appendChild、textContent、classList、事件绑定，不依赖布局、计时器、Canvas 或浏览器 API。'
     request = GenTxtRequest(model='deepseek-v4-flash', max_tokens=6400 if react else 4096, enable_thinking=False,
                             messages=[ChatMessage(role='system', content=rules),
@@ -148,34 +164,50 @@ async def check_output(raw, prompt, react):
     return {**output,'task':task}
 
 
-BUILD_VERSION = 'pico-kernel-1.0.1'
-_next_check = 0.0
+# 只有 generate 模块在稳定版的路由发现白名单内。诊断依赖延迟导入。
+from threading import Lock
+from time import monotonic
+
+_probe_lock = Lock()
+_next_probe = 0.0
 
 
 @router.get('/sandbox/status')
-async def sandbox_status(request: Request):
-    global _next_check
+def sandbox_status():
+    global _next_probe
     headers = {'Cache-Control': 'no-store'}
-    if request.scope['query_string'] or request.headers.get('content-length', '0') != '0' or 'transfer-encoding' in request.headers:
-        return JSONResponse({'status':'invalid'}, status_code=400, headers=headers)
-    async for chunk in request.stream():
-        if chunk:
-            return JSONResponse({'status':'invalid'}, status_code=400, headers=headers)
-    now = time.monotonic()
-    if now < _next_check or slot.locked():
-        headers['Retry-After'] = str(max(1, int(_next_check - now) + 1))
-        return JSONResponse({'status':'busy'}, status_code=429, headers=headers)
-    _next_check = now + 30
-    async with slot:
-        task = await asyncio.to_thread(execute, {
-            'framework':'react',
-            'app':'function App(){const [n]=React.useState(42);if(n!==42)throw Error();return React.createElement("b",null,n)}',
-        })
-    task['limits'] = task.pop('limit')
-    task['build'] = BUILD_VERSION
-    task['modelReady'] = bool(service.client)
-    ok = task['status']=='ok' and task['cleanup']=='reaped'
-    return JSONResponse(task, status_code=200 if ok else 503, headers=headers)
+    with _probe_lock:
+        now = monotonic()
+        if now < _next_probe:
+            return JSONResponse({'status': 'rate-limited'}, 429,
+                                headers={**headers, 'Retry-After': str(int(_next_probe - now) + 1)})
+        _next_probe = now + 30
+    try:
+        from services.pico_task import diagnose
+        return JSONResponse(diagnose(), headers=headers)
+    except Exception:
+        return JSONResponse({'status': 'unavailable', 'stage': 'worker-missing'}, headers=headers)
+
+
+_wasm_lock = Lock()
+_next_wasm = 0.0
+
+
+@router.get('/sandbox/wasm-status')
+def wasm_status():
+    global _next_wasm
+    headers = {'Cache-Control': 'no-store'}
+    with _wasm_lock:
+        now = monotonic()
+        if now < _next_wasm:
+            return JSONResponse({'status': 'rate-limited'}, 429,
+                                headers={**headers, 'Retry-After': str(int(_next_wasm - now) + 1)})
+        _next_wasm = now + 30
+    try:
+        from services.pico_wasm import diagnose
+        return JSONResponse(diagnose(), headers=headers)
+    except Exception:
+        return JSONResponse({'status': 'unavailable', 'stage': 'probe-unavailable'}, headers=headers)
 
 
 # 框架通过 router 列表同时注册标准路径与工作台路径。

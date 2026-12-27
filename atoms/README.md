@@ -1,14 +1,9 @@
-# Atoms 部署（v9 私有候选）
+# Atoms 部署（正式 v13）
 
-此分支保留已在 Atoms 私有预览完整验证的业务代码。生产部署曾因隔离 worker 启动前失败而回退，详见 [RETEST-V9.md](../RETEST-V9.md)。
+本目录的业务文件来自正式 v13 项目归档，叠加到官方 Atoms Vite + FastAPI 模板；不分发平台内部模板或凭据。使用 frontend/package.json、pnpm-lock.yaml，backend/requirements.txt 与 requirements.default；保留官方 SDK/AI 服务/配置注入。应用路由白名单和固定异常日志补丁，不开放其他模板业务端点。
 
-将 app 下业务源码覆盖到官方 Atoms Vite + FastAPI 模板，保留官方 SDK 与服务端 AI 服务、配置注入，使用 app/frontend/package.json 与 pnpm-lock.yaml、两份后端 requirements；不得上传平台默认凭据、认证或其他内部脚手架。在官方 AIHubService.gentxt 异常分支将上游例外正文日志换成固定文本（见补丁）。应用原路由白名单补丁，其他模板路由不开放。
+生产依赖 CPython >=3.11 Linux x86_64、固定校验的 QuickJS-rs 0.4.0 和 Wasmtime 51.0.0；生产验证环境 Python 3.13.11。pico_execution.py 管理独立短命 worker，pico_wasm_worker.py 配置 Wasmtime Store 及无宿主能力的 WASI，pico_run.py 执行 SSR 或 DOM 子集；不回退到裸宿主执行。开发兼容路径受开发环境、Python 3.10、非 Lambda 及真实 seccomp 检查约束。React 18.3.1 / ReactDOMServer 与 DOM 适配源码内嵌并校验摘要，许可证保留。
 
-后端 worker 依赖 CPython 3.10–3.12 Linux x86_64 QuickJS 1.19.4、内核 seccomp，其他架构/环境明确拒绝执行。React/ReactDOMServer 18.3.1 与 DOM 适配源码内嵌并校验摘要；原始文件及许可证保留。
+在官方模板、目标 Linux 环境安装固定依赖并构建前端：`cd app/frontend && pnpm install --frozen-lockfile && pnpm build`。后端 `python pico_regression.py` 使用固定模型响应，需要 Playwright Python + Chromium 与已有前端 dist。固定探针 GET /api/v1/sandbox/wasm-status 必须实际返回 ok/wasm/reaped，且 network/filesystem/hostAPI not-exposed，不消耗模型额度。旧 /api/v1/sandbox/status 仅用于 native 兼容诊断，在 Lambda 上 kernel-unavailable，不是生产通过标准。
 
-测试（在已有依赖的官方模板、Linux x86_64）：
-- `cd app/backend && python -m unittest test_pico`（不连模型）
-- `python check_pico_package.py`（从 PyPI 取固定 wheel 封装测试；需联网）
-- `cd ../frontend && pnpm install --frozen-lockfile && pnpm build`
-- 后端 `python pico_regression.py`（需要 Playwright Python 和 Chromium，测试固定数据，不调用模型）
-- 私有预览与生产必须分别访问 /api/v1/sandbox/status 确认实际 ok/reaped/禁网/禁文件以及 modelReady，再完成真模型生成和续改，不把开发测试当生产。
+[详细 v13 验收](../RETEST-V13.md)。该归档的业务源码不包含 Atoms 通用认证、令牌交换、日志、凭据；使用平台官方模板运行。

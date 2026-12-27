@@ -1,3 +1,14 @@
+# Pico v13 · HR 复测指南
+
+[正式线上 Demo](https://1aifywe.pub.atoms.world/)（无需注册） · [固定自检](https://1aifywe.pub.atoms.world/api/v1/sandbox/wasm-status) · [真实复测结果](RETEST-V13.md)
+
+1. 访问固定探针，检查 isolation=wasm、network/filesystem/hostAPI=not-exposed、contexts=isolated、memory=limited、timeout=interrupted、wallTimeout=true、killed=true、cleanup=reaped；不调用模型。
+2. 在工作台输入「用 React 开发精简版2048：4×4棋盘、方向按钮移动、正确合并计分、有效移动补块、重开保留最高分。用 React.createElement、useState，window.pico.load()/save() 持久化。」生成后查看任务记录、源码文件 App.js/CSS、工程 ZIP，并实际移动。
+3. 追加「将标题改为暮色2048，改为深色主题，保留现有 React 框架、棋盘、得分、最高分、四个方向按钮及数据结构，不要清空数据。」核对独立 taskId、预览、得分、刷新与版本。随机棋盘不保证固定初始布局。
+4. 新建普通待办，添加并勾选一项，刷新；追加改标题，恢复 v1 为新版本，再续改一次。刷新应仍保留勾选；删除后刷新为空。
+5. 固定输入回归验证 ZIP 构建和独立 HTML。导出脱离浏览器预览隔离，检查源码后再运行。跨地址/设备不共享 IndexedDB。每日限额为进程内限制，避免连续重复生成。
+
+## 历史 Node/HTML 演示（非 v13）
 # Pico · 功能说明与演示
 
 Pico 把一句需求变成可以直接操作的单页应用。用户可以描述修改、查看不同版本，也可以直接编辑源码。应用在独立的预览区运行，确认效果后能导出 HTML。

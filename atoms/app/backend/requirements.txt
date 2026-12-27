@@ -11,9 +11,8 @@ pytest>=8.4.1
 pytest-asyncio>=1.1.0
 httpx>=0.27.0
 
-# AWS Lambda
+# ASW Lambda
 mangum==0.19.0
-Pillow
 
 # Crypto
 cryptography
@@ -31,5 +30,10 @@ sse-starlette>=1.6.0
 PyMuPDF
 # payment module dependencies
 stripe>=12.0.0
-# 提供 Linux x86_64 预编译扩展的 Python 版本；其他环境只允许返回不可用。
-quickjs==1.19.4 ; python_version >= '3.10' and python_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'linux' and implementation_name == 'cpython'
+# quickjs-ng==0.18.0.1：仅安装 PyPI 固定 abi3 轮包，禁止同装 quickjs。
+quickjs-ng @ https://files.pythonhosted.org/packages/7c/d4/8a65e2e8778aebb9ede9ae32406f54a45f74b0300b5640cf468bf65659ae/quickjs_ng-0.18.0.1-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl#sha256=73aacdc5d46a7336caf59c929d7b7ec199a3d05163ac83eb7ef9b59cc80963ee ; python_version >= '3.10' and sys_platform == 'linux' and implementation_name == 'cpython' and platform_machine == 'x86_64'
+quickjs-ng @ https://files.pythonhosted.org/packages/dd/7d/b43684bbd264ddd86c0446e30c2584ef2986a901890fafc23b65a8301d4b/quickjs_ng-0.18.0.1-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl#sha256=3a821d014f4e115ee98caf96632deb17de4f0aa4811c224733afee44f5c51630 ; python_version >= '3.10' and sys_platform == 'linux' and implementation_name == 'cpython' and platform_machine == 'aarch64'
+
+# 固定 WASM 探针：仅 CPython Linux x86_64 构建期安装。
+quickjs-rs @ https://files.pythonhosted.org/packages/b0/23/c2577fc4f10a224e8ef5dc73bc22c501787e8fc59f84bdca0f4c532e0606/quickjs_rs-0.4.0-py3-none-any.whl#sha256=e00714a2abb61a734dc89d9438cc82a05f6fa03d3930a2dec2b5b6c429829ec4 ; python_version >= '3.11' and sys_platform == 'linux' and implementation_name == 'cpython' and platform_machine == 'x86_64'
+wasmtime @ https://files.pythonhosted.org/packages/37/86/b15ec450e98047a9a468f6c883ebe3fba259ea6ddd2503f20aa450c3e957/wasmtime-51.0.0-py3-none-manylinux1_x86_64.whl#sha256=cb4a48bae3de3c0ca99a67e05debbe4bfe48bea7f25ac71ee42fb3fd681ef93c ; python_version >= '3.11' and sys_platform == 'linux' and implementation_name == 'cpython' and platform_machine == 'x86_64'

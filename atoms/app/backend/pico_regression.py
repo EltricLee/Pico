@@ -7,24 +7,60 @@ import tempfile
 import zipfile
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
-from routers.generate import check_output
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from types import SimpleNamespace
+from unittest.mock import patch, AsyncMock
+from routers import generate as endpoint
+from services.pico_execution import execute
+import os
 
 FRONT=Path(__file__).resolve().parent.parent/'frontend'
 DIST=FRONT/'dist'
 
 
 def fixtures():
-    app=(FRONT/'scripts/grid.fixture.js').read_text()
-    versions=[]
-    for name in ('2048','2048 改版'):
-        data={'title':name,'summary':'固定输入','framework':'react','files':{'App.js':app.replace("'2048'",repr(name)),'style.css':'section{display:grid;grid-template-columns:repeat(4,1fr)}'}}
-        result=asyncio.run(check_output(json.dumps(data,ensure_ascii=False),'固定输入',True))
-        assert isinstance(result,dict) and result['task']['status']=='ok'
-        versions.append(result)
-    html='<!doctype html><html><head><title>旧版</title></head><body><b id="oldApp"></b><script>document.getElementById("oldApp").textContent=window.pico.load()||"初始"</script></body></html>'
-    native=asyncio.run(check_output(html,'固定输入',False))
-    assert native['task']['status']=='ok'
-    print('SSR 与 HTML 任务:',[(v['task']['taskId'],v['task']['elapsed']) for v in versions+[native]])
+    api = FastAPI()
+    for router in endpoint.router:
+        api.include_router(router)
+    app = (FRONT/'scripts/grid.fixture.js').read_text()
+    versions = []
+    html = '<!doctype html><html><head><title>旧版</title></head><body><b id="oldApp"></b><script>document.getElementById("oldApp").textContent=window.pico.load()||"初始"</script></body></html>'
+    mock = AsyncMock()
+    with patch.object(endpoint.service, 'client', object()), patch.object(endpoint.service, 'gentxt', mock), TestClient(api) as client:
+        def request(output, prompt, previous='', framework=None, alias=False):
+            mock.return_value = SimpleNamespace(content=output)
+            n = mock.await_count
+            res = client.post('/api/generate' if alias else '/api/v1/generate', json=dict(prompt=prompt,previous=previous,framework=framework))
+            assert mock.await_count == n+1
+            req = mock.call_args.args[0]
+            assert req.model == 'deepseek-v4-flash' and json.loads(req.messages[1].content)['previous'] == previous
+            task = res.json()['task']
+            print(task['taskId'],task['status'],task['elapsed'],task['exit'],task['cleanup'],flush=True)
+            assert task['cleanup']=='reaped' and task['isolation']=='wasm' and task['hostAPI']=='not-exposed'
+            return res
+        previous = ''
+        for name in ('2048','2048 改版'):
+            data={'title':name,'summary':'固定输入','framework':'react','files':{'App.js':app.replace("'2048'",repr(name)),'style.css':'section{display:grid;grid-template-columns:repeat(4,1fr)}'}}
+            res=request(json.dumps(data,ensure_ascii=False),'修改标题' if previous else '用 React 制作数字合并',previous)
+            assert res.status_code==200 and res.json()['task']['status']=='ok'
+            versions.append(res.json())
+            previous=json.dumps(dict(framework='react',files=data['files']))
+        assert versions[0]['task']['taskId']!=versions[1]['task']['taskId']
+        assert request(html,'计数器',alias=True).status_code==200
+        for script,status in [('while(true){}','timeout'),('new ArrayBuffer(33554432)','limit'),('throw Error("private-error")','exception')]:
+            raw=html.split('<script>')[0]+'<script>'+script+'</script></body></html>'
+            failed=request(raw,'测试')
+            assert failed.status_code==502 and failed.json()['task']['status']==status and 'private-error' not in failed.text and 'html' not in failed.json()
+        assert client.get('/api/v1/sandbox/wasm-status').json()['status']=='ok'
+        assert client.get('/api/v1/sandbox/wasm-status').status_code==429
+        assert endpoint.usage_count==6
+        endpoint.usage_count=40
+        assert client.post('/api/v1/generate',json=dict(prompt='额度',previous='')).status_code==429 and mock.await_count==6
+    for code in ['window.pico.save(42)', 'if(window.pico.load()!==null) throw Error()']:
+        result=execute({'framework':'html','nodes':[], 'scripts':[code]})
+        assert result['status']=='ok' and result['cleanup']=='reaped'
+    print('API、独立任务、超时、内存、异常回收和固定探针通过',flush=True)
     return versions,html
 
 
@@ -51,7 +87,7 @@ def test_zip(page,root):
 def run():
     versions,old=fixtures()
     with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
-        browser=pw.chromium.launch(args=['--disable-background-networking'])
+        browser=pw.chromium.launch(executable_path=os.getenv('PICO_TEST_BROWSER'),args=['--disable-background-networking'])
         context=browser.new_context(service_workers='block',accept_downloads=True)
         page=context.new_page();page.set_default_timeout(5000)
         denied=[]

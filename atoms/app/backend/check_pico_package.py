@@ -1,48 +1,64 @@
-"""从固定 wheel 组装最小后端执行包，解包到新目录后在隔离 Python 中测试。"""
-import json
+"""构建期离线组装探针增量包；仅从目标架构已安装的发行包复制，运行期不安装。"""
+import hashlib
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
-import zipfile
+import json
 
-from services.pico_assets import ASSETS, trusted
-
-ROOT = Path(__file__).parent
-CHECK = '''
-import sys,json
-sys.path.insert(0,sys.argv[1])
-from services.pico_task import execute,binding
-assert binding().startswith(sys.argv[1]+'/')
-task=execute({'framework':'react','app':'function App(){return React.createElement("b",null,React.useState(42)[0])}'})
-print(json.dumps(task))
-'''
+from services.pico_task import ROOT, FILES, installed, VERSION, DIGEST
+import os
 
 
-def verify():
-    assert (ROOT/'requirements.txt').read_bytes()==(ROOT/'requirements.default').read_bytes()
-    for name in ASSETS:
-        assert trusted(name).encode()==(ROOT/'services'/name).read_bytes()
-    with tempfile.TemporaryDirectory() as temp:
-        base=Path(temp)
-        subprocess.run([sys.executable,'-m','pip','download','--disable-pip-version-check','-q',
-                        '--only-binary=:all:','--no-deps','-d',temp,'quickjs==1.19.4'],check=True)
-        wheel,=base.glob('*.whl')
-        package=base/'runtime.zip'
-        with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED) as out,zipfile.ZipFile(wheel) as source:
-            for item in source.namelist():
-                out.writestr(item,source.read(item))
-            out.writestr('services/__init__.py','')
-            for filename in ('pico_assets.py','pico_task.py','pico_worker.py','pico_kernel.py','react.LICENSE','react-dom.LICENSE'):
-                out.write(ROOT/'services'/filename,'services/'+filename)
-        with zipfile.ZipFile(package) as bundle:
-            assert not any(name.endswith('.js') for name in bundle.namelist())
-            bundle.extractall(base/'unpacked')
-        result=subprocess.check_output([sys.executable,'-I','-S','-B','-c',CHECK,str(base/'unpacked')],cwd=temp,env={})
-        task=json.loads(result)
-        print(wheel.name,package.stat().st_size,task)
-        assert task['status']=='ok' and task['cleanup']=='reaped' and task['fileOpen']=='open:EPERM' and task['network']=='socket:EPERM'
+def stage(dest):
+    dist = installed('quickjs-ng')
+    if not dist or dist.version != VERSION or installed('quickjs'):
+        raise RuntimeError('必须独占安装固定版本 quickjs-ng')
+    binary = Path(dist.locate_file('_quickjs.abi3.so'))
+    if hashlib.sha256(binary.read_bytes()).hexdigest() != DIGEST[os.uname().machine]:
+        raise RuntimeError('扩展摘要不匹配')
+    dest.mkdir(exist_ok=False)
+    (dest / 'services').mkdir()
+    for name in (*FILES, 'pico_task.py', 'react.LICENSE', 'react-dom.LICENSE'):
+        shutil.copyfile(ROOT / name, dest / 'services' / name)
+    shutil.copyfile(binary, dest / binary.name)
+    info = 'quickjs_ng-' + VERSION + '.dist-info'
+    for folder in (info, 'quickjs'):
+        shutil.copytree(dist.locate_file(folder), dest / folder, ignore=shutil.ignore_patterns('__pycache__','direct_url.json'))
+    if not (dest / info / 'METADATA').is_file():
+        raise RuntimeError('缺少元数据')
 
 
-if __name__=='__main__':
-    verify()
+def check(dest, stage_name=None):
+    code = ('import sys,json;sys.path.insert(0,sys.argv[1]);'
+            'from services.pico_task import diagnose;print(json.dumps(diagnose()))')
+    output = subprocess.check_output([sys.executable, '-I', '-S', '-B', '-c', code, str(dest.resolve())],
+                                     env={}, cwd='/', timeout=8)
+    data = json.loads(output)
+    print(data)
+    assert data['stage'] == stage_name
+    if stage_name:
+        assert data['status'] == 'unavailable' and data['cleanup'] == 'not-started'
+    else:
+        assert data['status'] == data['normal'] == 'ok' and data['timeout'] == 'timeout'
+        assert data['cleanup'] == 'reaped' and data['socket'] == data['open'] == 'EPERM'
+
+
+if __name__ == '__main__':
+    if len(sys.argv) == 2:
+        stage(Path(sys.argv[1]))
+    else:
+        with tempfile.TemporaryDirectory() as temp:
+            dest = Path(temp) / 'overlay'
+            stage(dest)
+            check(dest, None if os.uname().machine == 'x86_64' else 'kernel-unavailable')
+            for item, reason in [('services/pico_worker.py','worker-missing'),
+                                 ('_quickjs.abi3.so','binding.extension-missing'),
+                                 ('quickjs_ng-' + VERSION + '.dist-info','binding.metadata-missing')]:
+                original = dest / item
+                hidden = original.rename(dest / 'absent')
+                check(dest, reason)
+                hidden.rename(original)
+            (dest / '_quickjs.abi3.so').write_bytes(b'invalid')
+            check(dest, 'binding.version-mismatch')

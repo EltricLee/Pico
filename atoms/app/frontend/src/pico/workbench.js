@@ -30,7 +30,11 @@ export function bindVersion(v,versions,notify){
     const info=document.createElement('pre');info.textContent=JSON.stringify(t,null,2);
     const copy=document.createElement('button');copy.textContent='复制任务记录';
     copy.onclick=async()=>{try{await navigator.clipboard.writeText(info.textContent);notify('任务记录已复制')}catch{notify('请选中记录手动复制')}};
-    details.append(title,t.kernel && t.status==='ok' ? 'Linux 内核过滤 · 独立进程，非 OS 容器' : '语言级隔离 · 独立进程，非 OS 容器',info,copy);button.before(details);
+    const boundary = t.isolation === 'wasm'
+      ? 'WebAssembly 独立实例 + 任务进程 · guest 无网络、文件系统或宿主 API 访问能力，不是 OS 容器。'
+      : t.isolation === 'seccomp' || t.network === 'socket:EPERM'
+        ? 'Linux 内核过滤 · 独立进程，非 OS 容器' : '历史任务 · 独立进程';
+    details.append(title,boundary,info,copy);button.before(details);
   });
 }
 

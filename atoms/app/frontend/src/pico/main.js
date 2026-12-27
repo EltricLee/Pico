@@ -403,12 +403,12 @@ window.addEventListener('message', async (e) => {
   const { type, value } = e.data;
   if (type === 'error') {
     $('error').hidden = false;
-    $('error').textContent = '预览错误 · ' + String(value).slice(0, 260);
+    $('error').textContent = '预览运行异常，请检查应用逻辑。';
     if (model && previewing === null) {
       const fix = document.createElement('button');
       fix.textContent = '填入修复请求';
       fix.onclick = () => {
-        $('prompt').value = '请修复预览错误：' + String(value).slice(0, 260);
+        $('prompt').value = '请修复应用初始化和交互时的运行错误，保留已有数据。';
         $('prompt').focus();
         app.firstChild.classList.add('talking');
       };
