@@ -40,7 +40,8 @@ export async function invokeAtoms(url, init) {
   let res;
   try {
     res = await client.apiCall.invoke({
-      url, method: 'POST', data: { prompt, previous },
+      // Atoms production Lambda routes only /api/v1/* to FastAPI.
+      url: url === '/api/generate' ? '/api/v1/generate' : url, method: 'POST', data: { prompt, previous },
       options: { timeout: 95000, signal },
     });
   } catch (e) {
