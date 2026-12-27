@@ -18,3 +18,7 @@
 
 ## 部署边界
 在 Atoms 模板中应用 `atoms/app/` 的业务文件、依赖清单和路由白名单补丁。平台 AI 服务的异常日志使用固定文本，不记录上游正文。生产必须先通过 GET /api/v1/sandbox/status 再用新代码接入生成。该接口执行固定测试，30 秒每进程限频，不接受用户代码、不调用 AI。主目录 Node 工作台是早期独立 HTML 实现；此候选新增功能只在 atoms/app 中。平台通用 auth、token 交换、日志、凭据和完整模板不包含在公开仓库。
+
+## 生产兼容性诊断补充
+
+在不修改原 v6 生成入口的诊断版上线固定非用户代码探针，生产实际报告 CPython 3.13.11、x86_64；QuickJS-NG abi3 固定包元数据、扩展、worker、解释器均存在，但 `status=unavailable`、`stage=kernel-unavailable`、`cleanup=reaped`。这是生产隔离失败的实际阶段，不能把语言沙箱当内核沙箱。原 Demo 继续保留旧版生成行为。正在验证以独立 WASM guest 为实际安全边界的生产兼容方案；验证通过之前不能声称已经上线新版。
