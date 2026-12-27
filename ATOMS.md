@@ -4,7 +4,7 @@
 
 ## 运行条件
 
-- 目标为已有 Atoms SDK 和后端路由的 Vite 工程。客户端由 `@/lib/api` 导出 client。接入层使用 client.apiCall.invoke 调用 POST /api/generate，传入 prompt 和 previous，从 response.data 读取 title、summary、html。
+- 目标为已有 Atoms SDK 和后端路由的 Vite 工程。客户端由 `@/lib/api` 导出 client。接入层使用 client.apiCall.invoke 调用 POST /api/v1/generate（适配运行时原 `/api/generate` 请求；正式 Lambda 仅转发 `/api/v1/` 路径），传入 prompt 和 previous，从 response.data 读取 title、summary、html。
 - 在已有工程的独立版本中保留旧入口，再应用前端清单。需要保留项目的 SDK、Vite 别名和平台插件。勿把清单当作网页或直接公开在静态目录。部署前应重新核对项目级权限与运行额度。
 - 业务界面入口为 src/pico/main.js。SDK 的请求超时为 95 秒，错误映射为简短提示，取消后忽略迟到的响应。停止等待不保证上游停止计费。
 - Atoms 适配层只在该工程内生效。原生 Node 模式仍由服务端的 PICO 前缀配置控制。下载或复制 Atoms 项目文件不会产生可供其他服务使用的 API 密钥。
