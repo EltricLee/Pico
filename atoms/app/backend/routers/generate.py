@@ -4,10 +4,15 @@ import re
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 
-from fastapi import APIRouter, HTTPException
+import time
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 from schemas.aihub import ChatMessage, GenTxtRequest
+from typing import Literal
+from fastapi.responses import JSONResponse
 from services.aihub import AIHubService
+from services.pico_program import REACT_RULES, parse_react, prepare_html
+from services.pico_task import execute
 
 router = APIRouter(prefix='/api/v1')
 alias = APIRouter()
@@ -27,6 +32,7 @@ class Generation(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     prompt: str
     previous: str
+    framework: Literal['html','react'] | None = None
 
 
 class Document(HTMLParser):
@@ -88,14 +94,26 @@ def validate(raw: str, prompt: str):
 @router.post('/generate')
 async def generate(data: Generation):
     prompt = data.prompt.strip()
-    if not prompt or len(data.prompt) > 2000 or len(data.previous) > 24000:
-        raise HTTPException(400, '请输入 1–2000 字的需求，旧版 HTML 不超过 24000 字符。')
+    if not prompt or len(data.prompt) > 2000 or len(data.previous) > 40000:
+        raise HTTPException(400, '请输入 1–2000 字的需求，并检查旧版源码长度。')
+    structured = data.previous.lstrip().startswith('{')
+    if structured:
+        try:
+            previous = json.loads(data.previous)
+            if not isinstance(previous, dict) or previous.get('framework') != 'react' or not isinstance(previous.get('files'), dict):
+                raise ValueError
+        except (ValueError, RecursionError) as exc:
+            raise HTTPException(400, '旧版 React 源码结构错误。') from exc
+    elif len(data.previous) > 24000:
+        raise HTTPException(400, '旧版 HTML 超过 24000 字符。')
+    react = data.framework == 'react' or (data.framework is None and structured) or bool(re.search(r'(?<![a-z])react(?![a-z])', prompt, re.I))
     if slot.locked():
         raise HTTPException(429, '已有生成任务，请稍后重试。')
     if not service.client:
         raise HTTPException(503, '原生模型服务尚未就绪。')
-    request = GenTxtRequest(model='deepseek-v4-flash', max_tokens=4096, enable_thinking=False,
-                            messages=[ChatMessage(role='system', content=RULES),
+    rules = REACT_RULES if react else RULES + '必须提供可执行的普通内联 script，放在 body 末尾。不用事件属性、模块、innerHTML、动态代码或外部资源。初始化只用 DOM 子集：getElementById、简单标签/类/ID 选择器、createElement、appendChild、textContent、classList、事件绑定，不依赖布局、计时器、Canvas 或浏览器 API。'
+    request = GenTxtRequest(model='deepseek-v4-flash', max_tokens=6400 if react else 4096, enable_thinking=False,
+                            messages=[ChatMessage(role='system', content=rules),
                                       ChatMessage(role='user', content=json.dumps(data.model_dump(), ensure_ascii=False))])
     async with slot:
         global usage_day, usage_count
@@ -111,7 +129,53 @@ async def generate(data: Generation):
             raise HTTPException(504, '生成超时，请缩短需求后重试。') from exc
         except Exception as exc:
             raise HTTPException(502, '原生模型调用失败，请稍后手动重试。') from exc
-    return validate(result.content, prompt)
+        return await check_output(result.content, prompt, react)
+
+
+async def check_output(raw, prompt, react):
+    try:
+        if react:
+            output, program = parse_react(raw)
+        else:
+            output = validate(raw, prompt)
+            output['framework'] = 'html'
+            program = prepare_html(output['html'])
+    except (ValueError, TypeError, RecursionError, AssertionError) as exc:
+        raise HTTPException(502, '源码格式错误或使用了不支持的能力，未保存。') from exc
+    task = await asyncio.to_thread(execute, program)
+    if task['status'] != 'ok' or task['cleanup'] != 'reaped':
+        return JSONResponse(status_code=502, content={'detail':'隔离执行未通过，未保存。','task':task})
+    return {**output,'task':task}
+
+
+BUILD_VERSION = 'pico-kernel-1.0.1'
+_next_check = 0.0
+
+
+@router.get('/sandbox/status')
+async def sandbox_status(request: Request):
+    global _next_check
+    headers = {'Cache-Control': 'no-store'}
+    if request.scope['query_string'] or request.headers.get('content-length', '0') != '0' or 'transfer-encoding' in request.headers:
+        return JSONResponse({'status':'invalid'}, status_code=400, headers=headers)
+    async for chunk in request.stream():
+        if chunk:
+            return JSONResponse({'status':'invalid'}, status_code=400, headers=headers)
+    now = time.monotonic()
+    if now < _next_check or slot.locked():
+        headers['Retry-After'] = str(max(1, int(_next_check - now) + 1))
+        return JSONResponse({'status':'busy'}, status_code=429, headers=headers)
+    _next_check = now + 30
+    async with slot:
+        task = await asyncio.to_thread(execute, {
+            'framework':'react',
+            'app':'function App(){const [n]=React.useState(42);if(n!==42)throw Error();return React.createElement("b",null,n)}',
+        })
+    task['limits'] = task.pop('limit')
+    task['build'] = BUILD_VERSION
+    task['modelReady'] = bool(service.client)
+    ok = task['status']=='ok' and task['cleanup']=='reaped'
+    return JSONResponse(task, status_code=200 if ok else 503, headers=headers)
 
 
 # 框架通过 router 列表同时注册标准路径与工作台路径。

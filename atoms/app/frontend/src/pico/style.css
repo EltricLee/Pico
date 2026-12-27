@@ -894,3 +894,5 @@ aside,
     margin-bottom: 18px;
   }
 }
+
+#framework,#files,.execution button{font:inherit;font-size:13px;color:inherit;background:transparent;border:1px solid #9482be55;border-radius:9px;padding:6px;cursor:pointer}#framework option,#files option{background:Canvas;color:CanvasText}.execution{font-size:12px;line-height:1.6;margin:10px 0;overflow-wrap:anywhere}.execution summary{cursor:pointer;color:#8564df}.execution pre{white-space:pre-wrap;font-size:11px}.execution button{margin:5px 0}#files{max-width:42%}@media(max-width:560px){.composer .flex{gap:3px}.composer #mode{padding-inline:3px}#framework{padding:5px 1px}.studio .nav .flex{gap:4px}}

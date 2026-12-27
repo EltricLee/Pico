@@ -1,0 +1,11 @@
+--- a/app/backend/services/aihub.py
++++ b/app/backend/services/aihub.py
+@@ -161,7 +161,7 @@ class AIHubService:
+             )
+ 
+         except Exception as e:
+-            logger.error(f"gentxt error: {e}")
++            logger.error('文本生成调用失败')
+             raise
+ 
+     async def gentxt_stream(self, request: GenTxtRequest) -> AsyncGenerator[str, None]:

@@ -1,4 +1,5 @@
 import { invokeAtoms } from './atoms.js';
+import {documentOf} from './workbench.js';
 import { resultOf } from './result.js';
 
 // Put the policy before any generated markup. Never give srcdoc same-origin privileges.
@@ -11,6 +12,8 @@ export function wrap(html, state, token, exportId) {
     : `const send=(type,value)=>parent.postMessage({token:${JSON.stringify(token)},type,value},'*');
    let data=${encoded};
    window.pico={load:()=>data,save(value){data=value;send('save',value)}};
+   window.navigation?.addEventListener('navigate',e=>{if(!e.hashChange)e.preventDefault()});
+   for(const k of ['RTCPeerConnection','webkitRTCPeerConnection','open'])Object.defineProperty(window,k,{value:undefined});
    addEventListener('error',e=>send('error',e.message+' · 行 '+e.lineno));
    addEventListener('unhandledrejection',e=>send('error',String(e.reason)));
    addEventListener('click',e=>{if(e.target.closest?.('a[href]')&&!e.target.closest('a').getAttribute('href').startsWith('#'))e.preventDefault()},true);`;
@@ -24,7 +27,7 @@ export function wrap(html, state, token, exportId) {
   );
 }
 export function download(project) {
-  const file = new Blob([wrap(project.versions.at(-1).html, null, null, project.id)], {
+  const file = new Blob([wrap(documentOf(project.versions.at(-1)), null, null, project.id)], {
     type: 'text/html',
   });
   const a = document.createElement('a');
@@ -33,13 +36,13 @@ export function download(project) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
-export async function ask(prompt, previous, signal, show, request = invokeAtoms) {
+export async function ask(prompt, previous, signal, show, framework='html', request = invokeAtoms) {
   show(previous ? '正在提交修改需求…' : '正在提交生成需求…');
   const res = await request('/api/generate', {
     method: 'POST',
     redirect: 'error',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt, previous }),
+    body: JSON.stringify({ prompt, previous, framework }),
     signal,
   });
   const type = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase();

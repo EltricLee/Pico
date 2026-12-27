@@ -98,7 +98,7 @@ const tasks = {
   bg: '#f6f5fd',
   css: `.hero{background:var(--a);color:white;position:relative;overflow:hidden;padding:30px 36px;border-radius:24px}.hero:before,.hero:after{content:"";position:absolute;border:45px solid #ffffff0d;border-radius:50%;width:320px;height:320px;right:-35px;top:-110px}.hero:after{right:-135px;top:-70px}.ring{width:116px;aspect-ratio:1;border-radius:100%;display:grid;place-items:center;flex:none}.ring b{display:grid;place-items:center;width:94px;height:94px;border-radius:50%;background:var(--a);font-size:23px}.todo{background:var(--card);padding:18px 22px;border-radius:16px;box-shadow:0 4px 20px #47399707}.todo button:first-child{display:flex;text-align:left;align-items:center;gap:16px;flex:1;overflow-wrap:anywhere}.todo i{font-style:normal;flex:none;width:23px;height:23px;border:2px solid #aaa7c5;border-radius:8px;display:grid;place-content:center;color:white}.done i{background:var(--a);border-color:var(--a)}.done{text-decoration:line-through;opacity:.6}#filter{padding:7px 12px}@media(max-width:500px){.hero{padding:20px}.ring{width:84px}.ring b{width:68px;height:68px;font-size:18px}}`,
   body: `<div class="hero row"><div><p id="date"></p><h1 style="margin:7px 0">TITLE</h1><p id="progress"></p></div><div class="ring" id="ring"><b id="percent"></b></div></div>
- <section class="row"><h2>任务列表</h2><div class="flex"><select id="filter" aria-label="筛选"><option>全部</option><option>未完成</option><option>已完成</option></select><button class="btn" id="new">＋ 添加任务</button></div></section><form id="form" style="display:none;margin-top:12px"><input id="name" maxlength="100" placeholder="下一件要做的事" required><button class="btn">添加</button></form><section class="stack" id="list"></section>`,
+ <section class="row"><h2>任务列表</h2><div class="flex"><select id="filter" aria-label="筛选"><option>全部</option><option>未完成</option><option>已完成</option></select><button class="btn" id="new">＋ 添加任务</button></div></section><div id="form" style="display:none;margin-top:12px"><input id="name" maxlength="100" placeholder="下一件要做的事" required><button type="button" id="addTask" class="btn">添加</button></div><section class="stack" id="list"></section>`,
   run() {
     let list = data ?? [
       ['和设计团队同步本周计划', '工作', false],
@@ -154,8 +154,10 @@ const tasks = {
       $('form').style.display = 'flex';
       $('name').focus();
     };
-    $('form').onsubmit = (e) => {
-      e.preventDefault();
+    $('name').onkeydown = e => {
+      if (e.key === 'Enter' && !e.isComposing) $('addTask').click();
+    };
+    $('addTask').onclick = () => {
       if (!$('name').value.trim()) return;
       list.unshift([$('name').value.trim(), '日常', false]);
       $('name').value = '';

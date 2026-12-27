@@ -1,6 +1,8 @@
 import { icon, btn, esc, brand, hero } from './ui.js';
 import { catalog, compile } from './templates.js';
 import * as db from './storage.js';
+import {isReact,previousSource,frameworkFor} from './project.js';
+import {documentOf,bindVersion,preflight} from './workbench.js';
 import { wrap, ask, download } from './runtime.js';
 
 const $ = (id) => document.getElementById(id),
@@ -56,6 +58,7 @@ function choose() {
   );
   const change = (v) => {
     cloud = v;
+    $('framework').hidden=!v;
     modal.close();
     $('mode').innerHTML = modeLabel();
     $('prompt').focus();
@@ -76,13 +79,16 @@ const modeLabel = () =>
 function composer(edit = false) {
   return `<div class="composer">
  <textarea id="prompt" maxlength="2000" rows="2" aria-label="应用需求" placeholder="${edit ? '描述你想修改的地方…' : '描述你的应用想法，例如：帮我做一个极简的番茄钟…'}"></textarea>
- <div class="row"><div class="flex">${!edit ? btn('import', 'plus', '导入 HTML 文件') + '<input id="file" type="file" accept=".html,.htm" hidden><i class="divider"></i>' : ''}<button id="mode" class="button">${modeLabel()}</button></div>
+ <div class="row"><div class="flex">${!edit ? btn('import', 'plus', '导入 HTML 文件') + '<input id="file" type="file" accept=".html,.htm" hidden><i class="divider"></i>' : ''}<button id="mode" class="button">${modeLabel()}</button><select id="framework" aria-label="应用框架"><option value="html">HTML</option><option value="react">React</option></select></div>
  <div class="flex">${edit ? '' : btn('inspire', 'dice', '随机填入一个示例', '换个灵感')}<button id="send" aria-label="生成应用" title="生成应用">${icon('up', 23)}</button></div></div></div><p id="issue" role="alert"></p>`;
 }
 function bindComposer() {
   const input = $('prompt');
+  const picker=$('framework');
+  picker.value=latest()?.framework||'html';picker.hidden=!cloud;
   on('mode', choose);
   input.oninput = () => {
+    if(cloud && frameworkFor(input.value,'html')==='react')picker.value='react';
     $('issue').textContent = '';
     $('send').classList.toggle('ready', !!input.value.trim());
   };
@@ -232,9 +238,10 @@ async function commit(prompt, result, source) {
 }
 async function generate(prompt, online) {
   if (controller) return;
-  if ($('source') && $('source').value !== latest().html) return notify('请先运行源码以保存改动。');
+  if (!isReact(latest()) && $('source') && $('source').value !== latest().html) return notify('请先运行源码以保存改动。');
   const ctl = (controller = new AbortController()),
-    previous = latest()?.html || '';
+    previous = previousSource(latest());
+  const framework=frameworkFor(prompt,$('framework').value);
   const send = $('send'),
     issue = $('issue'),
     input = $('prompt');
@@ -247,12 +254,19 @@ async function generate(prompt, online) {
   send.setAttribute('aria-label', '停止生成');
   input.disabled = true;
   if ($('source')) $('source').readOnly = true;
-  $('mode').disabled = true;
+  $('mode').disabled = $('framework').disabled = true;
   if ($('import')) $('import').disabled = $('inspire').disabled = true;
   try {
+    if(!online && isReact(latest()))throw Error('本地模板只能编辑 HTML 项目，请选择 Atoms AI 续改 React。');
     const result = online
-      ? await ask(prompt, previous, ctl.signal, progress)
+      ? await ask(prompt, previous, ctl.signal, progress, framework)
       : compile(prompt, previous);
+    if(online){
+      if(result.framework!==framework)throw Error('应用类型不匹配，未保存。');
+      progress('隔离检查首次渲染…');
+      const nonce=uid(),data=project?await db.readState(project.id):null;
+      await preflight(wrap(documentOf(result),data,nonce),nonce,ctl.signal,isReact(result));
+    }
     if (!ctl.signal.aborted) await commit(prompt, result, online ? model : '本地模板');
   } catch (e) {
     issue.className = '';
@@ -264,8 +278,8 @@ async function generate(prompt, online) {
     send.title = '生成应用';
     send.setAttribute('aria-label', '生成应用');
     input.disabled = false;
-    if ($('source')) $('source').readOnly = false;
-    if ($('mode')) $('mode').disabled = false;
+    if ($('source')) $('source').readOnly = isReact(latest());
+    if ($('mode')) $('mode').disabled = $('framework').disabled = false;
     if ($('import')) $('import').disabled = $('inspire').disabled = false;
   }
 }
@@ -273,17 +287,17 @@ function workspace() {
   document.title = project.title + ' · Pico';
   const versions = project.versions;
   app.innerHTML = `<div class="studio"><header class="nav row"><div class="flex left">${btn('home', 'back', '返回我的项目')}<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGcgZmlsbD0iIzcyNTFmNSIgdHJhbnNmb3JtPSJyb3RhdGUoLTEyIDMyIDMyKSI+PHJlY3QgeD0iMjEiIHdpZHRoPSIyMiIgaGVpZ2h0PSI2NCIgcng9IjExIi8+PHJlY3QgeD0iMjEiIHdpZHRoPSIyMiIgaGVpZ2h0PSI2NCIgcng9IjExIiB0cmFuc2Zvcm09InJvdGF0ZSg0NSAzMiAzMikiLz48cmVjdCB4PSIyMSIgd2lkdGg9IjIyIiBoZWlnaHQ9IjY0IiByeD0iMTEiIHRyYW5zZm9ybT0icm90YXRlKDkwIDMyIDMyKSIvPjxyZWN0IHg9IjIxIiB3aWR0aD0iMjIiIGhlaWdodD0iNjQiIHJ4PSIxMSIgdHJhbnNmb3JtPSJyb3RhdGUoMTM1IDMyIDMyKSIvPjxnIGZpbGw9IndoaXRlIj48ZWxsaXBzZSBjeD0iMjUiIGN5PSIzMiIgcng9IjQiIHJ5PSI4Ii8+PGVsbGlwc2UgY3g9IjM5IiBjeT0iMzIiIHJ4PSI0IiByeT0iOCIvPjwvZz48L2c+PC9zdmc+DQo=" alt="Pico" width="28"><b>${esc(project.title)}</b>${btn('history', 'history', '版本记录', 'v' + versions.length)}</div>
- <div class="flex">${btn('talk', 'chat', '对话', '对话')}${btn('export', 'download', '导出 HTML', '导出 HTML', 'solid')}</div></header>
+ <div class="flex">${btn('talk', 'chat', '对话', '对话')}<button id="zip" class="button" title="下载 React 工程 ZIP">ZIP</button>${btn('export', 'download', '导出 HTML', '导出 HTML', 'solid')}</div></header>
  <main class="workspace"><aside><div id="chat">${versions.map((v, i) => `<div class="user">${esc(v.prompt)}</div><div class="reply"><b class="flex"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGcgZmlsbD0iIzcyNTFmNSIgdHJhbnNmb3JtPSJyb3RhdGUoLTEyIDMyIDMyKSI+PHJlY3QgeD0iMjEiIHdpZHRoPSIyMiIgaGVpZ2h0PSI2NCIgcng9IjExIi8+PHJlY3QgeD0iMjEiIHdpZHRoPSIyMiIgaGVpZ2h0PSI2NCIgcng9IjExIiB0cmFuc2Zvcm09InJvdGF0ZSg0NSAzMiAzMikiLz48cmVjdCB4PSIyMSIgd2lkdGg9IjIyIiBoZWlnaHQ9IjY0IiByeD0iMTEiIHRyYW5zZm9ybT0icm90YXRlKDkwIDMyIDMyKSIvPjxyZWN0IHg9IjIxIiB3aWR0aD0iMjIiIGhlaWdodD0iNjQiIHJ4PSIxMSIgdHJhbnNmb3JtPSJyb3RhdGUoMTM1IDMyIDMyKSIvPjxnIGZpbGw9IndoaXRlIj48ZWxsaXBzZSBjeD0iMjUiIGN5PSIzMiIgcng9IjQiIHJ5PSI4Ii8+PGVsbGlwc2UgY3g9IjM5IiBjeT0iMzIiIHJ4PSI0IiByeT0iOCIvPjwvZz48L2c+PC9zdmc+DQo=" width="23" alt="">Pico <small>${esc(v.source)}</small></b><p>${esc(v.summary)}</p><button data-version="${i}" class="version row">${icon('code')}<span>${esc(v.title)}</span><small>v${i + 1}</small></button></div>`).join('')}</div>
  <div class="bottom">${composer(true)}</div></aside><section id="viewer">
  <div class="bar row"><div class="flex segmented">${btn('preview', 'preview', '预览', '预览', 'active')}${btn('code', 'code', '源码', '源码')}</div>
- <div class="flex controls">${btn('desktop', 'desktop', '桌面尺寸')}${btn('phone', 'phone', '手机尺寸')}<i class="divider"></i>${btn('reload', 'refresh', '刷新预览')}${btn('expand', 'full', '切换大屏预览')}</div>${btn('apply', 'check', '运行并保存', '运行并保存', 'solid')}</div>
+ <div class="flex controls">${btn('desktop', 'desktop', '桌面尺寸')}${btn('phone', 'phone', '手机尺寸')}<i class="divider"></i>${btn('reload', 'refresh', '刷新预览')}${btn('expand', 'full', '切换大屏预览')}</div><select id="files" aria-label="源码文件" hidden></select>${btn('apply', 'check', '运行并保存', '运行并保存', 'solid')}</div>
  <div id="historyBanner" class="row" hidden><span id="old"></span><div class="flex"><button id="cancel">返回最新版</button><button id="restore" class="solid">恢复此版本</button></div></div>
  <div id="error" hidden></div><div class="stage"><iframe id="frame" title="应用预览" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><textarea id="source" aria-label="HTML 源码" spellcheck="false" hidden></textarea></div>
  </section></main></div>`;
   bindComposer();
   $('chat').scrollTop = $('chat').scrollHeight;
-  $('source').value = latest().html;
+  bindVersion(latest(),versions,notify);
   on('home', () => (location.hash = 'projects'));
   on('export', () => download(project));
   on('talk', () => app.firstChild.classList.toggle('talking'));
@@ -305,7 +319,7 @@ function workspace() {
     const v = versions[previewing];
     await commit(
       '恢复 v' + (previewing + 1),
-      { title: v.title, html: v.html, summary: '已恢复旧版源码，保留原有版本和应用数据。' },
+      { title: v.title, framework:v.framework, files:v.files, html:v.html, summary: '已恢复旧版源码，保留原有版本和应用数据。' },
       '版本记录',
     );
   });
@@ -323,7 +337,9 @@ function workspace() {
   inspect(null);
 }
 function view(code) {
-  $('source').hidden = $('apply').hidden = !code;
+  $('source').hidden = !code;
+  $('apply').hidden=!code||isReact(latest());
+  $('files').hidden=!code||!isReact(latest());
   $('frame').hidden = code;
   document.querySelector('.controls').hidden = code;
   $('preview').classList.toggle('active', !code);
@@ -355,6 +371,7 @@ function inspect(index) {
   if (controller && index !== null) return;
   previewing = index;
   const past = index !== null;
+  $('zip').disabled=past;
   $('historyBanner').hidden = !past;
   $('old').textContent = '查看 v' + (index + 1) + ' · 操作不保存';
   $('prompt').disabled = $('send').disabled = $('code').disabled = $('export').disabled = past;
@@ -371,7 +388,7 @@ async function preview() {
   const frame = $('frame'),
     current = (token = uid());
   $('error').hidden = true;
-  const html = (project.versions[previewing] || latest()).html;
+  const html = documentOf(project.versions[previewing] || latest());
   const data = await db.readState(project.id);
   if (current === token) frame.srcdoc = wrap(html, data, token);
 }
